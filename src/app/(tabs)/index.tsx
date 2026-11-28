@@ -1,241 +1,308 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import React, { useMemo, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { RunHudPanel } from '@/components/RunHudPanel';
+import { RunResultModal } from '@/components/RunResultModal';
+import { TerritoryInspectorModal } from '@/components/TerritoryInspectorModal';
+import { TerritoryMap } from '@/components/TerritoryMap';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
+import { FACTIONS } from '@/constants/Factions';
 import { Layout } from '@/constants/Layout';
+import { useGame } from '@/context/GameContext';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { Territory } from '@/types/domain';
+import { formatDistance } from '@/utils/geo';
 
-export default function HomeScreen() {
-  const [refreshing, setRefreshing] = useState(false);
+export default function ConquerMapScreen() {
+  const {
+    isHydrated,
+    currentUser,
+    territories,
+    currentLocation,
+    preferences,
+    activeRun,
+    lastCompletedRun,
+    clearLastCompletedRun,
+    refreshGpsLocation,
+    regenerateGridAtLocation,
+    startRun,
+    pauseRun,
+    resumeRun,
+    cancelRun,
+    finishRun,
+  } = useGame();
+
+  const [inspectedTerritory, setInspectedTerritory] = useState<Territory | null>(null);
+  const [targetTerritoryId, setTargetTerritoryId] = useState<string | null>(null);
+
   const primaryColor = useThemeColor({}, 'primary');
-  const textColor = useThemeColor({}, 'text');
-  const textSecondary = useThemeColor({}, 'textSecondary');
   const surfaceColor = useThemeColor({}, 'surface');
 
-  const onRefresh = React.useCallback(() => {
-    setRefreshing(true);
-    setTimeout(() => {
-      setRefreshing(false);
-    }, 1200);
-  }, []);
+  const ownedCount = useMemo(
+    () => territories.filter((t) => currentUser && t.ownerId === currentUser.id).length,
+    [currentUser, territories]
+  );
+  const totalControlledArea = useMemo(
+    () =>
+      territories
+        .filter((t) => currentUser && t.ownerId === currentUser.id)
+        .reduce((acc, t) => acc + t.areaSqKm, 0),
+    [currentUser, territories]
+  );
+  const neutralCount = useMemo(
+    () => territories.filter((t) => !t.ownerId).length,
+    [territories]
+  );
+
+  const targetTerritory = useMemo(
+    () => territories.find((t) => t.id === (activeRun.targetTerritoryId ?? targetTerritoryId)) ?? null,
+    [activeRun.targetTerritoryId, targetTerritoryId, territories]
+  );
+
+  if (!isHydrated) {
+    return (
+      <ThemedView style={styles.center}>
+        <ThemedText type="defaultSemiBold">Initializing TERRAQ Territory Grid...</ThemedText>
+      </ThemedView>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <ThemedView style={styles.center}>
+        <Ionicons name="flag" size={44} color={primaryColor} />
+        <ThemedText type="subtitle" style={{ marginTop: 12 }}>
+          Sign In to Conquer Territories
+        </ThemedText>
+        <ThemedText type="caption" style={{ textAlign: 'center', maxWidth: 280, marginVertical: 8 }}>
+          Create a runner profile or sign in as Demo Runner to claim sectors and compete locally.
+        </ThemedText>
+        <Button title="Open Runner Sign-In" onPress={() => router.push('/auth')} />
+      </ThemedView>
+    );
+  }
+
+  const faction = FACTIONS[currentUser.faction];
+
+  const handleSyncRealGps = async () => {
+    const coords = await refreshGpsLocation();
+    if (!coords) {
+      Alert.alert(
+        'GPS Unavailable',
+        'Location permission is disabled or GPS fix is unavailable. You can still use the Route Simulator!'
+      );
+      return;
+    }
+    Alert.alert(
+      'GPS Fix Acquired',
+      `Center territory grid at (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)})?`,
+      [
+        { text: 'Keep Current Grid', style: 'cancel' },
+        {
+          text: 'Generate Local Sectors',
+          onPress: () => regenerateGridAtLocation(coords.latitude, coords.longitude),
+        },
+      ]
+    );
+  };
+
+  const handleStartLive = async () => {
+    const res = await startRun({ targetTerritoryId });
+    if (!res.ok && res.error) {
+      Alert.alert('GPS Run Tracker', res.error);
+    }
+  };
+
+  const handleStartSimulated = async (preset: 'CONQUEST_LOOP' | 'FORTIFY_PATROL' | 'VEHICLE_CHEAT') => {
+    const fallbackTarget = targetTerritoryId ?? territories.find((t) => t.ownerId !== currentUser.id)?.id ?? territories[0]?.id;
+    setTargetTerritoryId(fallbackTarget ?? null);
+    await startRun({ targetTerritoryId: fallbackTarget, simulatedPreset: preset });
+  };
 
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView edges={['bottom']} style={styles.safeArea}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={primaryColor} />
-          }>
-          {/* Header Banner */}
-          <View style={styles.headerRow}>
-            <View>
-              <ThemedText type="heading">TERRAQ Overview</ThemedText>
-              <ThemedText type="caption">Real-time terrain & telemetry intelligence</ThemedText>
-            </View>
-            <Badge label="SYSTEM OPTIMAL" variant="success" />
-          </View>
-
-          {/* Featured Metric Hero Card */}
-          <Card style={styles.heroCard}>
-            <View style={styles.heroHeader}>
-              <View style={[styles.heroIconBadge, { backgroundColor: surfaceColor }]}>
-                <Ionicons name="pulse" size={24} color={primaryColor} />
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Runner Status Strip */}
+          <Card style={styles.runnerStrip}>
+            <View style={styles.runnerRow}>
+              <View style={[styles.factionDot, { backgroundColor: faction.color }]} />
+              <View style={{ flex: 1 }}>
+                <ThemedText type="defaultSemiBold">
+                  {currentUser.displayName} • Lv.{currentUser.level} {currentUser.rankTitle}
+                </ThemedText>
+                <ThemedText type="caption">
+                  {faction.name} • {currentUser.xp} XP • {formatDistance(currentUser.totalDistanceMeters, preferences.distanceUnit)}
+                </ThemedText>
               </View>
-              <Badge label="Live Stream" variant="accent" />
+              <Pressable onPress={handleSyncRealGps} style={[styles.gpsPill, { backgroundColor: surfaceColor }]}>
+                <Ionicons name="navigate-circle" size={16} color={primaryColor} />
+                <ThemedText type="caption" style={{ fontWeight: '700', color: primaryColor }}>
+                  GPS Sync
+                </ThemedText>
+              </Pressable>
             </View>
-            <ThemedText type="title" style={styles.heroMetric}>
-              99.98%
-            </ThemedText>
-            <ThemedText type="defaultSemiBold">Operational Reliability</ThemedText>
-            <ThemedText type="caption" style={styles.heroSubtext}>
-              All 24 sensory nodes and edge processors operating within standard thresholds.
-            </ThemedText>
           </Card>
 
-          {/* Quick Metrics Grid */}
-          <ThemedText type="subtitle" style={styles.sectionTitle}>
-            Key Indicators
-          </ThemedText>
-          <View style={styles.grid}>
-            <Card style={styles.gridCard}>
-              <Ionicons name="hardware-chip-outline" size={20} color={primaryColor} />
-              <ThemedText type="heading" style={styles.metricVal}>
-                18 / 18
-              </ThemedText>
-              <ThemedText type="caption">Active Gateways</ThemedText>
-              <Badge label="+2 Synced" variant="success" style={styles.gridBadge} />
-            </Card>
+          {/* Interactive Territory Map */}
+          <TerritoryMap
+            territories={territories}
+            center={currentLocation}
+            runnerLocation={currentLocation}
+            routePoints={activeRun.points}
+            selectedTerritoryId={inspectedTerritory?.id}
+            targetTerritoryId={targetTerritory?.id}
+            currentUserId={currentUser.id}
+            showGridOverlay={preferences.showGridOverlay}
+            height={330}
+            onSelectTerritory={(t) => setInspectedTerritory(t)}
+            onRecenter={() => {
+              refreshGpsLocation().catch(() => undefined);
+            }}
+          />
 
-            <Card style={styles.gridCard}>
-              <Ionicons name="cloud-upload-outline" size={20} color="#0284C7" />
-              <ThemedText type="heading" style={styles.metricVal}>
-                12 ms
+          {/* Quick Territory Control Stats */}
+          <View style={styles.summaryRow}>
+            <Card style={styles.summaryPill}>
+              <ThemedText type="heading" style={{ color: faction.color }}>
+                {ownedCount}
               </ThemedText>
-              <ThemedText type="caption">Sync Latency</ThemedText>
-              <Badge label="Low Jitter" variant="neutral" style={styles.gridBadge} />
+              <ThemedText type="caption">Held Sectors</ThemedText>
             </Card>
-
-            <Card style={styles.gridCard}>
-              <Ionicons name="thermometer-outline" size={20} color="#EA580C" />
-              <ThemedText type="heading" style={styles.metricVal}>
-                24.6 °C
-              </ThemedText>
-              <ThemedText type="caption">Avg Temperature</ThemedText>
-              <Badge label="Nominal" variant="neutral" style={styles.gridBadge} />
+            <Card style={styles.summaryPill}>
+              <ThemedText type="heading">{totalControlledArea.toFixed(2)}</ThemedText>
+              <ThemedText type="caption">Area (km²)</ThemedText>
             </Card>
-
-            <Card style={styles.gridCard}>
-              <Ionicons name="water-outline" size={20} color="#0D9488" />
-              <ThemedText type="heading" style={styles.metricVal}>
-                62.4 %
-              </ThemedText>
-              <ThemedText type="caption">Soil Saturation</ThemedText>
-              <Badge label="Healthy" variant="success" style={styles.gridBadge} />
+            <Card style={styles.summaryPill}>
+              <ThemedText type="heading">{neutralCount}</ThemedText>
+              <ThemedText type="caption">Open Turf</ThemedText>
             </Card>
           </View>
 
-          {/* Actions */}
-          <ThemedText type="subtitle" style={styles.sectionTitle}>
-            Quick Actions
-          </ThemedText>
-          <View style={styles.actionRow}>
-            <Button
-              title="Run Diagnostics"
-              variant="primary"
-              size="md"
-              style={styles.actionBtn}
-              icon={<Ionicons name="play" size={16} color="#FFFFFF" />}
-              onPress={() => alert('Diagnostics initiated')}
-            />
-            <Button
-              title="Refresh"
-              variant="outline"
-              size="md"
-              style={styles.actionBtn}
-              icon={<Ionicons name="refresh" size={16} color={textColor} />}
-              onPress={onRefresh}
-            />
-          </View>
+          {/* Live GPS Run HUD / Launcher */}
+          <RunHudPanel
+            activeRun={activeRun}
+            targetTerritory={targetTerritory}
+            unit={preferences.distanceUnit}
+            onStartLive={handleStartLive}
+            onStartSimulated={handleStartSimulated}
+            onPause={pauseRun}
+            onResume={resumeRun}
+            onCancel={cancelRun}
+            onFinish={async () => {
+              await finishRun();
+            }}
+          />
 
-          {/* Activity Stream */}
-          <ThemedText type="subtitle" style={styles.sectionTitle}>
-            Recent Logs
-          </ThemedText>
-          <Card style={styles.logCard}>
-            <View style={styles.logItem}>
-              <Ionicons name="checkmark-circle" size={18} color="#16A34A" />
-              <View style={styles.logTextContainer}>
-                <ThemedText type="defaultSemiBold">Sensor cluster 04 calibrated</ThemedText>
-                <ThemedText type="caption">Automated check completed successfully</ThemedText>
-              </View>
-              <ThemedText type="caption">2m ago</ThemedText>
+          {/* Faction Legend */}
+          <Card style={styles.legendCard}>
+            <View style={styles.legendHeader}>
+              <ThemedText type="defaultSemiBold">Tap any hex on the map to inspect or target</ThemedText>
+              <Badge label={`${territories.length} Sectors`} variant="neutral" />
             </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.logItem}>
-              <Ionicons name="information-circle" size={18} color="#0284C7" />
-              <View style={styles.logTextContainer}>
-                <ThemedText type="defaultSemiBold">Firmware bundle v1.2 synced</ThemedText>
-                <ThemedText type="caption">Deployed to 6 local field controllers</ThemedText>
-              </View>
-              <ThemedText type="caption">18m ago</ThemedText>
+            <View style={styles.legendRow}>
+              {(Object.keys(FACTIONS) as Array<keyof typeof FACTIONS>).map((fid) => (
+                <View key={fid} style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: FACTIONS[fid].color }]} />
+                  <ThemedText type="caption">{FACTIONS[fid].name.split(' ')[0]}</ThemedText>
+                </View>
+              ))}
             </View>
           </Card>
         </ScrollView>
       </SafeAreaView>
+
+      <TerritoryInspectorModal
+        territory={inspectedTerritory}
+        currentUserId={currentUser.id}
+        runnerLocation={currentLocation}
+        onClose={() => setInspectedTerritory(null)}
+        onTargetRun={(territory) => {
+          setTargetTerritoryId(territory.id);
+          setInspectedTerritory(null);
+        }}
+      />
+
+      <RunResultModal
+        summary={lastCompletedRun}
+        unit={preferences.distanceUnit}
+        onClose={clearLastCompletedRun}
+      />
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  container: { flex: 1 },
+  safeArea: { flex: 1 },
+  center: {
     flex: 1,
-  },
-  safeArea: {
-    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Layout.spacing.lg,
   },
   scrollContent: {
     padding: Layout.spacing.md,
     gap: Layout.spacing.md,
   },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Layout.spacing.xs,
+  runnerStrip: {
+    padding: Layout.spacing.sm + 4,
   },
-  heroCard: {
-    padding: Layout.spacing.lg,
-  },
-  heroHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Layout.spacing.sm,
-  },
-  heroIconBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: Layout.radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroMetric: {
-    marginVertical: Layout.spacing.xs,
-  },
-  heroSubtext: {
-    marginTop: Layout.spacing.xs,
-  },
-  sectionTitle: {
-    marginTop: Layout.spacing.xs,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Layout.spacing.md,
-  },
-  gridCard: {
-    flex: 1,
-    minWidth: '45%',
-    padding: Layout.spacing.md,
-  },
-  metricVal: {
-    marginVertical: 4,
-  },
-  gridBadge: {
-    marginTop: 8,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: Layout.spacing.md,
-  },
-  actionBtn: {
-    flex: 1,
-  },
-  logCard: {
-    padding: Layout.spacing.md,
-  },
-  logItem: {
+  runnerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Layout.spacing.sm,
+    gap: 10,
+  },
+  factionDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  gpsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
     paddingVertical: 6,
+    borderRadius: Layout.radius.full,
   },
-  logTextContainer: {
+  summaryRow: {
+    flexDirection: 'row',
+    gap: Layout.spacing.sm,
+  },
+  summaryPill: {
     flex: 1,
+    alignItems: 'center',
+    paddingVertical: Layout.spacing.sm + 2,
   },
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(150, 150, 150, 0.15)',
-    marginVertical: 8,
+  legendCard: {
+    gap: 8,
+  },
+  legendHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
   },
 });
