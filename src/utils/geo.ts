@@ -1,4 +1,4 @@
-import { GeoPoint } from '@/types/domain';
+import type { GeoPoint } from '@/types/domain';
 
 const EARTH_RADIUS_METERS = 6371000;
 

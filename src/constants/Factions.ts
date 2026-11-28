@@ -1,4 +1,4 @@
-import { FactionId, FactionInfo } from '@/types/domain';
+import type { FactionId, FactionInfo } from '@/types/domain';
 
 export const FACTIONS: Record<FactionId, FactionInfo> = {
   emerald: {

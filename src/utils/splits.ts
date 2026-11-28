@@ -1,4 +1,4 @@
-import { GeoPoint } from '@/types/domain';
+import type { GeoPoint } from '@/types/domain';
 import { haversineDistanceMeters } from '@/utils/geo';
 
 export interface RunSplit {
