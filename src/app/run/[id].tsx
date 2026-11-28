@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
+import { SplitBreakdownCard } from '@/components/SplitBreakdownCard';
 import { TerritoryMap } from '@/components/TerritoryMap';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
@@ -12,6 +13,7 @@ import { Layout } from '@/constants/Layout';
 import { useGame } from '@/context/GameContext';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { formatDistance, formatDuration, formatPace } from '@/utils/geo';
+import { computeRunSplits } from '@/utils/splits';
 
 export default function RunDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -95,6 +97,11 @@ export default function RunDetailScreen() {
               <ThemedText type="caption">Est. Burn: {run.calories} kcal</ThemedText>
             </View>
           </Card>
+
+          <SplitBreakdownCard
+            splits={computeRunSplits(run.points)}
+            unit={preferences.distanceUnit}
+          />
 
           {/* Territory Conquest Impact */}
           <Card style={styles.card}>
