@@ -6,6 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { CreateChallengeModal } from '@/components/CreateChallengeModal';
+import { FactionWarCard } from '@/components/FactionWarCard';
 import { ProgressBar } from '@/components/ProgressBar';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
@@ -40,11 +42,13 @@ export default function CompeteScreen() {
     competitions,
     joinCompetition,
     leaveCompetition,
+    createCompetition,
   } = useGame();
 
   const [tab, setTab] = useState<'LEADERBOARD' | 'EVENTS'>('LEADERBOARD');
   const [scope, setScope] = useState<LeaderboardScope>('NEARBY');
   const [metric, setMetric] = useState<LeaderboardMetric>('TERRITORIES');
+  const [showCreateModal, setShowCreateModal] = useState(false);
 
   const primaryColor = useThemeColor({}, 'primary');
   const surfaceColor = useThemeColor({}, 'surface');
@@ -94,6 +98,7 @@ export default function CompeteScreen() {
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <FactionWarCard territories={territories} />
           {tab === 'LEADERBOARD' ? (
             <>
               {/* Scope Filter */}
@@ -180,6 +185,12 @@ export default function CompeteScreen() {
             </>
           ) : (
             <>
+              <Button
+                title="Create Community Challenge"
+                variant="secondary"
+                icon={<Ionicons name="add-circle-outline" size={16} color={primaryColor} />}
+                onPress={() => setShowCreateModal(true)}
+              />
               {competitions.map((comp) => {
                 const myEntry = currentUser
                   ? comp.participants.find((p) => p.userId === currentUser.id)
@@ -259,6 +270,13 @@ export default function CompeteScreen() {
           )}
         </ScrollView>
       </SafeAreaView>
+
+      <CreateChallengeModal
+        visible={showCreateModal}
+        district={currentUser?.homeDistrict ?? 'Local Grid'}
+        onClose={() => setShowCreateModal(false)}
+        onCreate={(input) => createCompetition(input)}
+      />
     </ThemedView>
   );
 }
