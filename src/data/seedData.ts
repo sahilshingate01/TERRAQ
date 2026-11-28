@@ -1,7 +1,7 @@
 import { validateRunActivity } from '@/engine/antiCheat';
 import { generateTerritoryGridAround } from '@/engine/conquestEngine';
-import { generateSimulatedRunPoints } from '@/services/gpsTracker';
-import {
+import { generateSimulatedRunPoints } from '@/utils/runSimulation';
+import type {
   AppPreferences,
   Competition,
   RunActivity,

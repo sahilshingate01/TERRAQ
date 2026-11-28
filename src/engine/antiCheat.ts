@@ -1,4 +1,4 @@
-import { GeoPoint, ValidationCheck, ValidationResult, ValidationStatus } from '@/types/domain';
+import type { GeoPoint, ValidationCheck, ValidationResult, ValidationStatus } from '@/types/domain';
 import { computePathDistanceMeters, haversineDistanceMeters } from '@/utils/geo';
 
 export interface AntiCheatThresholds {
