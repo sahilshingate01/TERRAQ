@@ -8,7 +8,7 @@ import { serializeRunToGpx } from '@/utils/exportRun';
 test('email and username validators sanitize and verify runner credentials', () => {
   assert.equal(isValidEmail('alex@terraq.run'), true);
   assert.equal(isValidEmail('not-an-email'), false);
-  assert.equal(normalizeUsername('  Apex Runner! 01 '), 'apex_runner_01_');
+  assert.equal(normalizeUsername('  Apex Runner! 01 '), 'apex_runner_01');
 });
 
 test('serializeRunToGpx exports valid GPX 1.1 trackpoints', () => {
