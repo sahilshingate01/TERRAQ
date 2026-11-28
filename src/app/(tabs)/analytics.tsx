@@ -1,39 +1,110 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useState } from 'react';
+import { router } from 'expo-router';
+import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
+import { PaceChart } from '@/components/PaceChart';
+import { StatTile } from '@/components/StatTile';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
 import { Layout } from '@/constants/Layout';
+import { useGame } from '@/context/GameContext';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { formatDistance, formatDuration, formatPace } from '@/utils/geo';
 
-const TIMEFRAMES = ['1H', '24H', '7D', '30D', 'ALL'];
+const FILTERS = ['ALL', 'VERIFIED', 'CONQUESTS', 'FLAGGED'] as const;
 
-export default function AnalyticsScreen() {
-  const [selectedTimeframe, setSelectedTimeframe] = useState('24H');
+export default function RunningHistoryScreen() {
+  const { runs, preferences } = useGame();
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>('ALL');
 
   const primaryColor = useThemeColor({}, 'primary');
   const surfaceColor = useThemeColor({}, 'surface');
-  const textColor = useThemeColor({}, 'text');
   const borderColor = useThemeColor({}, 'border');
+  const textColor = useThemeColor({}, 'text');
+
+  const filteredRuns = useMemo(() => {
+    return runs.filter((r) => {
+      if (filter === 'VERIFIED') return r.validation.status === 'VERIFIED';
+      if (filter === 'FLAGGED') return r.validation.status !== 'VERIFIED';
+      if (filter === 'CONQUESTS')
+        return r.impacts.some((i) => i.type === 'CLAIMED' || i.type === 'CONQUERED');
+      return true;
+    });
+  }, [filter, runs]);
+
+  const totals = useMemo(() => {
+    const verified = runs.filter((r) => r.validation.status === 'VERIFIED');
+    const distM = verified.reduce((acc, r) => acc + r.distanceMeters, 0);
+    const durS = verified.reduce((acc, r) => acc + r.durationSec, 0);
+    const avgPace = distM > 100 ? durS / (distM / 1000) : 0;
+    const conquests = verified.reduce(
+      (acc, r) =>
+        acc + r.impacts.filter((i) => i.type === 'CLAIMED' || i.type === 'CONQUERED').length,
+      0
+    );
+    return { verifiedCount: verified.length, distM, avgPace, conquests };
+  }, [runs]);
+
+  const chartData = useMemo(() => {
+    const recent = runs.slice(0, 6).reverse();
+    if (recent.length === 0) {
+      return [
+        { label: 'R1', value: 0 },
+        { label: 'R2', value: 0 },
+        { label: 'R3', value: 0 },
+      ];
+    }
+    return recent.map((r, i) => ({
+      label: `R${i + 1}`,
+      value: Number((r.distanceMeters / 1000).toFixed(2)),
+      highlight: r.validation.status === 'VERIFIED',
+    }));
+  }, [runs]);
 
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView edges={['bottom']} style={styles.safeArea}>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Timeframe Filter Bar */}
-          <View style={styles.timeframeRow}>
-            {TIMEFRAMES.map((tf) => {
-              const active = selectedTimeframe === tf;
+          {/* Aggregate Telemetry Tiles */}
+          <View style={styles.grid}>
+            <StatTile
+              icon="footsteps"
+              iconColor={primaryColor}
+              value={formatDistance(totals.distM, preferences.distanceUnit)}
+              label="Verified Distance"
+              sublabel={`${totals.verifiedCount} verified runs`}
+            />
+            <StatTile
+              icon="speedometer"
+              iconColor="#0284C7"
+              value={formatPace(totals.avgPace, preferences.distanceUnit)}
+              label="Average Pace"
+              sublabel={`${totals.conquests} captures`}
+            />
+          </View>
+
+          {/* Weekly/Recent Distance Chart */}
+          <PaceChart
+            title="Recent Run Distance"
+            subtitle="Verified runs highlighted in teal"
+            data={chartData}
+            unitLabel="km"
+          />
+
+          {/* Filter Pills */}
+          <View style={styles.filterRow}>
+            {FILTERS.map((f) => {
+              const active = filter === f;
               return (
                 <Pressable
-                  key={tf}
-                  onPress={() => setSelectedTimeframe(tf)}
+                  key={f}
+                  onPress={() => setFilter(f)}
                   style={[
-                    styles.timeframeBtn,
+                    styles.filterChip,
                     {
                       backgroundColor: active ? primaryColor : surfaceColor,
                       borderColor: active ? primaryColor : borderColor,
@@ -41,93 +112,78 @@ export default function AnalyticsScreen() {
                   ]}>
                   <ThemedText
                     type="caption"
-                    style={{ color: active ? '#FFFFFF' : textColor, fontWeight: active ? '700' : '500' }}>
-                    {tf}
+                    style={{ color: active ? '#FFFFFF' : textColor, fontWeight: '600' }}>
+                    {f}
                   </ThemedText>
                 </Pressable>
               );
             })}
           </View>
 
-          {/* Primary Telemetry Graph Card */}
-          <Card style={styles.chartCard}>
-            <View style={styles.chartHeader}>
-              <View>
-                <ThemedText type="heading">Environmental Flux</ThemedText>
-                <ThemedText type="caption">Moisture & Temperature Aggregate</ThemedText>
-              </View>
-              <Badge label="Aggregated" variant="neutral" />
-            </View>
+          {/* Activity List */}
+          <ThemedText type="subtitle">Activity Log</ThemedText>
+          {filteredRuns.map((run) => {
+            const statusVariant =
+              run.validation.status === 'VERIFIED'
+                ? 'success'
+                : run.validation.status === 'FLAGGED'
+                  ? 'warning'
+                  : 'danger';
+            const impactText =
+              run.impacts.length > 0
+                ? run.impacts.map((i) => `${i.type} ${i.territoryName}`).join(' • ')
+                : 'No territory impact';
 
-            {/* Simulated Visual Graph Bars */}
-            <View style={styles.barsContainer}>
-              {[40, 65, 55, 80, 95, 70, 85, 60, 75, 90, 82, 88].map((val, idx) => (
-                <View key={idx} style={styles.barCol}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        height: `${val}%`,
-                        backgroundColor: idx === 4 || idx === 9 ? primaryColor : surfaceColor,
-                      },
-                    ]}
-                  />
-                  <ThemedText type="caption" style={styles.barLabel}>
-                    {idx * 2}h
-                  </ThemedText>
+            return (
+              <Card
+                key={run.id}
+                onPress={() => router.push({ pathname: '/run/[id]', params: { id: run.id } })}
+                style={styles.runCard}>
+                <View style={styles.runHeader}>
+                  <View style={{ flex: 1 }}>
+                    <ThemedText type="defaultSemiBold">{run.title}</ThemedText>
+                    <ThemedText type="caption">
+                      {new Date(run.startedAt).toLocaleDateString()} • Trust {run.validation.trustScore}%
+                    </ThemedText>
+                  </View>
+                  <Badge label={run.validation.status} variant={statusVariant} />
                 </View>
-              ))}
-            </View>
 
-            <View style={styles.chartFooter}>
-              <View style={styles.footerLegend}>
-                <View style={[styles.legendDot, { backgroundColor: primaryColor }]} />
-                <ThemedText type="caption">Peak Saturation</ThemedText>
-              </View>
-              <View style={styles.footerLegend}>
-                <View style={[styles.legendDot, { backgroundColor: surfaceColor }]} />
-                <ThemedText type="caption">Nominal Reading</ThemedText>
-              </View>
-            </View>
-          </Card>
+                <View style={[styles.metricsStrip, { backgroundColor: surfaceColor }]}>
+                  <View style={styles.metricCell}>
+                    <ThemedText type="defaultSemiBold">
+                      {formatDistance(run.distanceMeters, preferences.distanceUnit)}
+                    </ThemedText>
+                    <ThemedText type="caption">Distance</ThemedText>
+                  </View>
+                  <View style={styles.metricCell}>
+                    <ThemedText type="defaultSemiBold">{formatDuration(run.durationSec)}</ThemedText>
+                    <ThemedText type="caption">Time</ThemedText>
+                  </View>
+                  <View style={styles.metricCell}>
+                    <ThemedText type="defaultSemiBold">
+                      {formatPace(run.avgPaceSecPerKm, preferences.distanceUnit)}
+                    </ThemedText>
+                    <ThemedText type="caption">Pace</ThemedText>
+                  </View>
+                </View>
 
-          {/* Diagnostic Stats */}
-          <ThemedText type="subtitle" style={styles.sectionTitle}>
-            Sensory Channel Health
-          </ThemedText>
+                <View style={styles.impactFooter}>
+                  <Ionicons name="flag-outline" size={14} color={primaryColor} />
+                  <ThemedText type="caption" style={{ flex: 1 }} numberOfLines={1}>
+                    {impactText}
+                  </ThemedText>
+                  <Ionicons name="chevron-forward" size={16} color={primaryColor} />
+                </View>
+              </Card>
+            );
+          })}
 
-          <Card style={styles.statRowCard}>
-            <View style={styles.statIconContainer}>
-              <Ionicons name="sunny-outline" size={20} color="#F59E0B" />
-            </View>
-            <View style={styles.statDetails}>
-              <ThemedText type="defaultSemiBold">Solar Energy Generation</ThemedText>
-              <ThemedText type="caption">Photovoltaic array avg. 4.8 kWh / day</ThemedText>
-            </View>
-            <Badge label="+14%" variant="success" />
-          </Card>
-
-          <Card style={styles.statRowCard}>
-            <View style={styles.statIconContainer}>
-              <Ionicons name="speedometer-outline" size={20} color="#0284C7" />
-            </View>
-            <View style={styles.statDetails}>
-              <ThemedText type="defaultSemiBold">Atmospheric Pressure</ThemedText>
-              <ThemedText type="caption">1,013.2 hPa • Stable isobar conditions</ThemedText>
-            </View>
-            <Badge label="1013.2" variant="neutral" />
-          </Card>
-
-          <Card style={styles.statRowCard}>
-            <View style={styles.statIconContainer}>
-              <Ionicons name="layers-outline" size={20} color="#10B981" />
-            </View>
-            <View style={styles.statDetails}>
-              <ThemedText type="defaultSemiBold">Strata Density Analysis</ThemedText>
-              <ThemedText type="caption">Depth profiles updated across all 6 sectors</ThemedText>
-            </View>
-            <Badge label="Complete" variant="success" />
-          </Card>
+          {filteredRuns.length === 0 ? (
+            <ThemedText type="caption" style={{ textAlign: 'center', marginTop: 12 }}>
+              No activities match this filter yet.
+            </ThemedText>
+          ) : null}
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
@@ -135,95 +191,48 @@ export default function AnalyticsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  safeArea: { flex: 1 },
   scrollContent: {
     padding: Layout.spacing.md,
     gap: Layout.spacing.md,
   },
-  timeframeRow: {
+  grid: {
     flexDirection: 'row',
-    gap: Layout.spacing.xs,
+    gap: Layout.spacing.sm,
   },
-  timeframeBtn: {
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  filterChip: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: Layout.radius.md,
+    paddingVertical: 7,
+    borderRadius: Layout.radius.full,
     borderWidth: 1,
     alignItems: 'center',
   },
-  chartCard: {
-    padding: Layout.spacing.lg,
+  runCard: {
+    gap: 10,
   },
-  chartHeader: {
+  runHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: Layout.spacing.lg,
+    gap: 8,
   },
-  barsContainer: {
-    height: 160,
+  metricsStrip: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(150, 150, 150, 0.15)',
-  },
-  barCol: {
-    flex: 1,
-    alignItems: 'center',
-    height: '100%',
-    justifyContent: 'flex-end',
-    marginHorizontal: 2,
-  },
-  barFill: {
-    width: '100%',
-    borderRadius: 4,
-    minHeight: 8,
-  },
-  barLabel: {
-    fontSize: 9,
-    marginTop: 4,
-  },
-  chartFooter: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: Layout.spacing.md,
-    marginTop: Layout.spacing.sm,
-  },
-  footerLegend: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  sectionTitle: {
-    marginTop: Layout.spacing.xs,
-  },
-  statRowCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Layout.spacing.md,
-    gap: Layout.spacing.md,
-  },
-  statIconContainer: {
-    width: 40,
-    height: 40,
     borderRadius: Layout.radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(150, 150, 150, 0.08)',
+    paddingVertical: 8,
   },
-  statDetails: {
+  metricCell: {
     flex: 1,
+    alignItems: 'center',
+  },
+  impactFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
 });
