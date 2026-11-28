@@ -37,40 +37,50 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
-          headerTitle: 'TERRAQ Dashboard',
+          title: 'Conquer',
+          headerTitle: 'TERRAQ • Live Grid',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'grid' : 'grid-outline'} size={22} color={color as string} />
+            <Ionicons name={focused ? 'map' : 'map-outline'} size={22} color={color as string} />
           ),
         }}
       />
       <Tabs.Screen
         name="explore"
         options={{
-          title: 'Explore',
-          headerTitle: 'Explore Systems',
+          title: 'Territories',
+          headerTitle: 'Sector Explorer',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'compass' : 'compass-outline'} size={23} color={color as string} />
+            <Ionicons name={focused ? 'shield' : 'shield-outline'} size={22} color={color as string} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="compete"
+        options={{
+          title: 'Compete',
+          headerTitle: 'Rankings & Events',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons name={focused ? 'trophy' : 'trophy-outline'} size={22} color={color as string} />
           ),
         }}
       />
       <Tabs.Screen
         name="analytics"
         options={{
-          title: 'Analytics',
-          headerTitle: 'Telemetry & Metrics',
+          title: 'History',
+          headerTitle: 'Running History',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'stats-chart' : 'stats-chart-outline'} size={22} color={color as string} />
+            <Ionicons name={focused ? 'pulse' : 'pulse-outline'} size={22} color={color as string} />
           ),
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Settings',
-          headerTitle: 'Configuration',
+          title: 'Profile',
+          headerTitle: 'Runner Dossier',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'settings' : 'settings-outline'} size={22} color={color as string} />
+            <Ionicons name={focused ? 'person' : 'person-outline'} size={22} color={color as string} />
           ),
         }}
       />
