@@ -1,69 +1,29 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useState } from 'react';
+import { router } from 'expo-router';
+import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
+import { ProgressBar } from '@/components/ProgressBar';
+import { TerritoryInspectorModal } from '@/components/TerritoryInspectorModal';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
+import { FACTIONS, getTierLabel } from '@/constants/Factions';
 import { Layout } from '@/constants/Layout';
+import { useGame } from '@/context/GameContext';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { Territory } from '@/types/domain';
+import { haversineDistanceMeters } from '@/utils/geo';
 
-interface SystemItem {
-  id: string;
-  name: string;
-  category: string;
-  location: string;
-  status: 'ACTIVE' | 'CALIBRATING' | 'SYNCING';
-  battery: string;
-  signal: string;
-}
+const FILTERS = ['All', 'Owned', 'Neutral', 'Rival', 'Weakened'] as const;
 
-const SYSTEMS_DATA: SystemItem[] = [
-  {
-    id: 'TRQ-01',
-    name: 'North Valley Station Alpha',
-    category: 'Ground Sensor',
-    location: 'Plot A-12 (Elevation 820m)',
-    status: 'ACTIVE',
-    battery: '98%',
-    signal: '-68 dBm',
-  },
-  {
-    id: 'TRQ-02',
-    name: 'Ridge Weather Radar',
-    category: 'Meteorology',
-    location: 'Ridge Point (Elevation 1,140m)',
-    status: 'ACTIVE',
-    battery: '92%',
-    signal: '-74 dBm',
-  },
-  {
-    id: 'TRQ-03',
-    name: 'Aquifer Depth Monitor',
-    category: 'Hydrology',
-    location: 'Basin West (Sub-surface 45m)',
-    status: 'CALIBRATING',
-    battery: '85%',
-    signal: '-82 dBm',
-  },
-  {
-    id: 'TRQ-04',
-    name: 'Satellite Relay Transceiver',
-    category: 'Comms Uplink',
-    location: 'Central Control Mast',
-    status: 'SYNCING',
-    battery: '100%',
-    signal: '-55 dBm',
-  },
-];
-
-const CATEGORIES = ['All', 'Ground Sensor', 'Meteorology', 'Hydrology', 'Comms Uplink'];
-
-export default function ExploreScreen() {
-  const [selectedCategory, setSelectedCategory] = useState('All');
+export default function TerritoriesExplorerScreen() {
+  const { territories, currentUser, currentLocation, startRun } = useGame();
+  const [selectedFilter, setSelectedFilter] = useState<(typeof FILTERS)[number]>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTerritory, setSelectedTerritory] = useState<Territory | null>(null);
 
   const primaryColor = useThemeColor({}, 'primary');
   const surfaceColor = useThemeColor({}, 'surface');
@@ -71,24 +31,37 @@ export default function ExploreScreen() {
   const borderColor = useThemeColor({}, 'border');
   const placeholderColor = useThemeColor({}, 'textMuted');
 
-  const filteredSystems = SYSTEMS_DATA.filter((item) => {
-    const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
-    const matchesQuery =
-      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.location.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesQuery;
-  });
+  const filtered = useMemo(() => {
+    return territories
+      .map((t) => ({
+        territory: t,
+        distanceM: Math.round(haversineDistanceMeters(currentLocation, t.center)),
+      }))
+      .filter(({ territory }) => {
+        const matchesQuery =
+          territory.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          territory.district.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (territory.ownerName ?? 'neutral').toLowerCase().includes(searchQuery.toLowerCase());
+        if (!matchesQuery) return false;
+
+        if (selectedFilter === 'Owned') return currentUser && territory.ownerId === currentUser.id;
+        if (selectedFilter === 'Neutral') return territory.ownerId === null;
+        if (selectedFilter === 'Rival')
+          return territory.ownerId !== null && (!currentUser || territory.ownerId !== currentUser.id);
+        if (selectedFilter === 'Weakened') return territory.ownerId !== null && territory.strength < 60;
+        return true;
+      })
+      .sort((a, b) => a.distanceM - b.distanceM);
+  }, [currentLocation, currentUser, searchQuery, selectedFilter, territories]);
 
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView edges={['bottom']} style={styles.safeArea}>
-        {/* Search Header */}
         <View style={styles.searchContainer}>
           <View style={[styles.searchBox, { backgroundColor: surfaceColor, borderColor }]}>
             <Ionicons name="search" size={18} color={placeholderColor} />
             <TextInput
-              placeholder="Search station, ID, or zone..."
+              placeholder="Search sector, district, or owner..."
               placeholderTextColor={placeholderColor}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -102,15 +75,17 @@ export default function ExploreScreen() {
           </View>
         </View>
 
-        {/* Filter Pills */}
         <View style={styles.filterSection}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
-            {CATEGORIES.map((cat) => {
-              const isSelected = selectedCategory === cat;
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterScroll}>
+            {FILTERS.map((cat) => {
+              const isSelected = selectedFilter === cat;
               return (
                 <Pressable
                   key={cat}
-                  onPress={() => setSelectedCategory(cat)}
+                  onPress={() => setSelectedFilter(cat)}
                   style={[
                     styles.filterChip,
                     {
@@ -120,10 +95,10 @@ export default function ExploreScreen() {
                   ]}>
                   <ThemedText
                     type="caption"
-                    style={[
-                      styles.filterChipText,
-                      { color: isSelected ? '#FFFFFF' : textColor, fontWeight: isSelected ? '700' : '500' },
-                    ]}>
+                    style={{
+                      color: isSelected ? '#FFFFFF' : textColor,
+                      fontWeight: isSelected ? '700' : '500',
+                    }}>
                     {cat}
                   </ThemedText>
                 </Pressable>
@@ -132,50 +107,79 @@ export default function ExploreScreen() {
           </ScrollView>
         </View>
 
-        {/* Station List */}
         <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-          {filteredSystems.map((item) => (
-            <Card key={item.id} style={styles.itemCard}>
-              <View style={styles.cardHeader}>
-                <View style={styles.cardHeaderLeft}>
-                  <ThemedText type="defaultSemiBold">{item.name}</ThemedText>
-                  <ThemedText type="caption">{item.id} • {item.category}</ThemedText>
+          {filtered.map(({ territory, distanceM }) => {
+            const faction = territory.ownerFaction ? FACTIONS[territory.ownerFaction] : null;
+            const isMine = currentUser && territory.ownerId === currentUser.id;
+            return (
+              <Card
+                key={territory.id}
+                onPress={() => setSelectedTerritory(territory)}
+                style={styles.itemCard}>
+                <View style={styles.cardHeader}>
+                  <View style={styles.cardHeaderLeft}>
+                    <ThemedText type="defaultSemiBold">{territory.name}</ThemedText>
+                    <ThemedText type="caption">
+                      {territory.district} • {territory.areaSqKm.toFixed(2)} km² • {distanceM}m away
+                    </ThemedText>
+                  </View>
+                  <Badge
+                    label={
+                      !territory.ownerId
+                        ? 'NEUTRAL'
+                        : isMine
+                          ? `OWNED • T${territory.tier}`
+                          : `RIVAL • T${territory.tier}`
+                    }
+                    variant={!territory.ownerId ? 'neutral' : isMine ? 'success' : 'danger'}
+                  />
                 </View>
-                <Badge
-                  label={item.status}
-                  variant={item.status === 'ACTIVE' ? 'success' : item.status === 'CALIBRATING' ? 'warning' : 'accent'}
+
+                <View style={styles.ownerRow}>
+                  <ThemedText type="caption">
+                    {territory.ownerName
+                      ? `${territory.ownerName} (${getTierLabel(territory.tier)})`
+                      : `Open to claim • Min ${territory.minQualifyingMeters}m route`}
+                  </ThemedText>
+                  <ThemedText type="caption" style={{ fontWeight: '700' }}>
+                    {territory.ownerId ? `${territory.strength}/${territory.maxStrength} HP` : '0 HP'}
+                  </ThemedText>
+                </View>
+
+                <ProgressBar
+                  progress={territory.ownerId ? territory.strength / territory.maxStrength : 0}
+                  color={faction ? faction.color : '#64748B'}
+                  height={6}
                 />
-              </View>
-
-              <ThemedText type="caption" style={styles.locationText}>
-                <Ionicons name="location-outline" size={12} /> {item.location}
-              </ThemedText>
-
-              <View style={styles.metaRow}>
-                <View style={styles.metaItem}>
-                  <Ionicons name="battery-charging" size={14} color="#16A34A" />
-                  <ThemedText type="caption">{item.battery}</ThemedText>
-                </View>
-                <View style={styles.metaItem}>
-                  <Ionicons name="wifi" size={14} color="#0284C7" />
-                  <ThemedText type="caption">{item.signal}</ThemedText>
-                </View>
-              </View>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
+          {filtered.length === 0 ? (
+            <ThemedText type="caption" style={styles.emptyText}>
+              No territories match the current filter.
+            </ThemedText>
+          ) : null}
         </ScrollView>
       </SafeAreaView>
+
+      <TerritoryInspectorModal
+        territory={selectedTerritory}
+        currentUserId={currentUser?.id}
+        runnerLocation={currentLocation}
+        onClose={() => setSelectedTerritory(null)}
+        onTargetRun={async (territory) => {
+          setSelectedTerritory(null);
+          await startRun({ targetTerritoryId: territory.id, simulatedPreset: 'CONQUEST_LOOP' });
+          router.navigate('/(tabs)');
+        }}
+      />
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  safeArea: { flex: 1 },
   searchContainer: {
     paddingHorizontal: Layout.spacing.md,
     paddingTop: Layout.spacing.sm,
@@ -203,20 +207,17 @@ const styles = StyleSheet.create({
     gap: Layout.spacing.xs,
   },
   filterChip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: Layout.radius.full,
     borderWidth: 1,
-  },
-  filterChipText: {
-    fontSize: Layout.fontSize.xs,
   },
   listContent: {
     padding: Layout.spacing.md,
     gap: Layout.spacing.sm,
   },
   itemCard: {
-    gap: Layout.spacing.xs,
+    gap: 8,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -227,17 +228,13 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingRight: 8,
   },
-  locationText: {
-    marginTop: 2,
-  },
-  metaRow: {
+  ownerRow: {
     flexDirection: 'row',
-    gap: Layout.spacing.md,
-    marginTop: 6,
-  },
-  metaItem: {
-    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 4,
+  },
+  emptyText: {
+    textAlign: 'center',
+    marginTop: 24,
   },
 });
