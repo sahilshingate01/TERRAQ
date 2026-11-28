@@ -96,6 +96,13 @@ interface GameContextValue {
   finishRun: (customTitle?: string) => Promise<CompletedRunSummary | null>;
   joinCompetition: (competitionId: string) => Promise<void>;
   leaveCompetition: (competitionId: string) => Promise<void>;
+  createCompetition: (input: {
+    title: string;
+    description: string;
+    category: Competition['category'];
+    targetValue: number;
+    unit: string;
+  }) => Promise<void>;
   resetDemoWorld: () => Promise<void>;
 }
 
@@ -658,6 +665,45 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [competitions, currentUser]
   );
 
+  const createCompetition = useCallback(
+    async (input: {
+      title: string;
+      description: string;
+      category: Competition['category'];
+      targetValue: number;
+      unit: string;
+    }) => {
+      if (!currentUser) return;
+      const now = Date.now();
+      const created: Competition = {
+        id: `comp_${now}`,
+        title: input.title,
+        description: input.description,
+        district: currentUser.homeDistrict,
+        category: input.category,
+        targetValue: input.targetValue,
+        unit: input.unit,
+        rewardXp: 250 + input.targetValue * 25,
+        rewardBadge: `${input.title.split(' ')[0]} Champ`,
+        startsAt: now,
+        endsAt: now + 7 * 24 * 3600 * 1000,
+        participants: [
+          {
+            userId: currentUser.id,
+            displayName: currentUser.displayName,
+            faction: currentUser.faction,
+            progress: 0,
+          },
+        ],
+      };
+      const next = [created, ...competitions];
+      setCompetitions(next);
+      await saveCompetitions(next);
+      triggerHaptic('success');
+    },
+    [competitions, currentUser, triggerHaptic]
+  );
+
   const resetDemoWorld = useCallback(async () => {
     stopAllTimers();
     setActiveRun(INITIAL_ACTIVE_RUN);
@@ -711,6 +757,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         finishRun,
         joinCompetition,
         leaveCompetition,
+        createCompetition,
         resetDemoWorld,
       }}>
       {children}
