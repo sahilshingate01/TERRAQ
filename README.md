@@ -1,156 +1,89 @@
-# TERRAQ Mobile
+# TERRAQ — Run & Conquer
 
-> Intelligent terrain, telemetry, and operations mobile application built with Expo and React Native.
+> Gamified GPS Running and Territory Conquest Platform built with Expo, React Native, and TypeScript.
 
 ---
 
 ## Overview
 
-TERRAQ is a high-performance cross-platform mobile application designed for field intelligence, station telemetry monitoring, environmental sensory analysis, and operational device management.
-
-Built on the latest **Expo SDK 58** and **Expo Router**, TERRAQ provides native mobile experiences across iOS, Android, and Web with file-based routing, type-safe navigation, and automatic light/dark theme adaptation.
+**TERRAQ (Run & Conquer)** transforms outdoor running into a strategic, location-aware territory conquest experience. Runners record real GPS activities (or test via the built-in route simulator), pass multi-stage anti-cheat validation, claim neutral geographic hex sectors, fortify controlled turf through repeated runs, siege rival territories, climb location-based leaderboards, and join community competitions.
 
 ---
 
-## Features
+## Key Features
 
-- **Real-Time Operational Dashboard**: High-level health metrics, operational reliability indicators, gateway telemetry counters, and recent activity streams.
-- **System & Station Explorer**: Real-time search and filter controls across sensory nodes, hydrology monitors, meteorology stations, and satellite relays.
-- **Telemetry & Environmental Analytics**: Aggregated multi-timeframe analytics charts for soil saturation, atmospheric pressure, solar harvest, and strata density.
-- **Settings & Terminal Configuration**: Toggle background auto-sync, push alerts, low-bandwidth transmission modes, and theme preferences.
-- **Adaptive Theme Engine**: Dynamic light and dark mode support grounded in a sleek teal/emerald and deep slate palette.
-- **Cross-Platform Native Experience**: Fluid animations and safe-area aware layouts on iOS, Android, and Web.
-
----
-
-## Tech Stack
-
-- **Framework**: [Expo SDK 58](https://expo.dev)
-- **Runtime**: [React Native 0.88](https://reactnative.dev)
-- **Language**: [TypeScript](https://www.typescriptlang.org) (Strict mode)
-- **Navigation**: [Expo Router](https://docs.expo.dev/router/introduction/) (File-based routing)
-- **Icons**: [@expo/vector-icons](https://icons.expo.fyi/) (Ionicons)
-- **CI / Quality**: GitHub Actions, TypeScript compiler (`tsc`), Expo static export validation
+- **Interactive Territory Map (`Conquer` Tab)**: Real Web Mercator projection with OpenStreetMap street tiles, vector grid overlay, color-coded faction hexes, fortification strength indicators, live GPS runner puck, route polyline, pan/zoom controls, and tap-to-inspect sector modal.
+- **GPS Activity Tracking & Route Simulator**: High-accuracy `expo-location` foreground tracking with live elapsed time, distance, average pace, speed alerts, pause/resume/finish controls, plus built-in simulator presets (`CONQUEST_LOOP`, `VEHICLE_CHEAT`) for indoor verification.
+- **Anti-Cheat Validation Engine**: Audits every run before updating territory ownership — checking minimum qualifying distance/duration, human running speed ceiling (`<= 22 km/h`), trajectory continuity & teleportation jump guard, hardware mock-location detection, GPS horizontal accuracy, and activity integrity digest.
+- **Territory Claiming, Fortification & Conquest**:
+  - **Claim**: Cover at least `160m` inside or around a neutral sector to establish ownership (closed loops award a `+25%` bonus).
+  - **Fortify**: Re-run inside owned territories to restore Shield HP up to `100` and upgrade from **Tier 1 Outpost** up to **Tier 5 Sovereign Keep**.
+  - **Conquer**: Deal siege damage to rival territories; reducing defense HP to `0` flips ownership.
+  - **Decay**: Unvisited territories gradually lose defense over time to keep competition active.
+- **Territory Explorer (`Territories` Tab)**: Search and filter sectors by `All`, `Owned`, `Neutral`, `Rival`, and `Weakened` sorted by real-time distance.
+- **Location-Based Leaderboards & Community Events (`Compete` Tab)**: Rank against nearby (`5km`), district, or global runners across Sectors, Area (`km²`), Distance, or Conquest Score; inspect Faction Turf Control; join or create custom community challenges.
+- **Running History & Split Replay (`History` Tab + `/run/[id]`)**: Filter verified vs flagged runs, inspect weekly mileage bar charts, and drill into individual runs for route replay, 250m split paces, and full anti-cheat audit logs.
+- **Runner Registration & Profiles (`Auth` + `Profile` Tab)**: Local account registration/sign-in with SHA-256 password hashing, faction allegiance (`Verdant Vanguard`, `Cobalt Striders`, `Crimson Raiders`, `Solaris Syndicate`), XP rank progression, unlocked badges, and unit/GPS settings.
 
 ---
 
-## Project Structure
+## Project Architecture
 
-```
+```text
 TERRAQ/
-├── .github/
-│   └── workflows/
-│       └── ci.yml               # GitHub Actions CI workflow
-├── assets/
-│   ├── images/                  # App icon, splash screen, and logos
-│   └── expo.icon/               # Modern iOS application icon asset
 ├── src/
-│   ├── app/                     # Expo Router navigation tree
-│   │   ├── (tabs)/              # Bottom tab screens
-│   │   │   ├── _layout.tsx      # Tab bar configuration & styling
-│   │   │   ├── index.tsx        # Dashboard (Home)
-│   │   │   ├── explore.tsx      # System & Station Explorer
-│   │   │   ├── analytics.tsx    # Telemetry Analytics & Charts
-│   │   │   └── profile.tsx      # Settings & System Configuration
-│   │   ├── _layout.tsx          # Root layout with ThemeProvider & fonts
-│   │   └── +not-found.tsx       # 404 fallback route
-│   ├── components/              # Reusable UI component library
-│   │   ├── Badge.tsx            # Status pills and variant tags
-│   │   ├── Button.tsx           # Interactive touchable buttons
-│   │   ├── Card.tsx             # Theme-aware elevated container
-│   │   ├── ExternalLink.tsx     # Safe browser link opener
-│   │   ├── ThemedText.tsx       # Typography presets with dynamic color
-│   │   └── ThemedView.tsx       # Background surface wrapper
-│   ├── constants/               # Design tokens & color palettes
-│   │   ├── Colors.ts            # Light and dark color schemes
-│   │   └── Layout.ts            # Spacing, typography, and radius tokens
-│   ├── hooks/                   # Custom application hooks
-│   │   ├── useColorScheme.ts    # System appearance detection
-│   │   └── useThemeColor.ts     # Theme-aware color resolver
-│   └── types/                   # Ambient TypeScript declarations
-│       └── env.d.ts
-├── app.json                     # Expo application configuration
-├── package.json                 # Project dependencies & scripts
-├── tsconfig.json                # TypeScript compiler configuration
-└── .gitignore                   # Ignored files and patterns
+│   ├── app/
+│   │   ├── (tabs)/
+│   │   │   ├── _layout.tsx        # 5-tab navigation (Conquer, Territories, Compete, History, Profile)
+│   │   │   ├── index.tsx          # Interactive map, live Run HUD, and conquest feed
+│   │   │   ├── explore.tsx        # Filterable Territory Sector Explorer
+│   │   │   ├── compete.tsx        # Location leaderboards, faction war, & community events
+│   │   │   ├── analytics.tsx      # Running history, telemetry chart, & activity filters
+│   │   │   └── profile.tsx        # Runner dossier, XP rank, badges, & GPS preferences
+│   │   ├── run/[id].tsx           # Run detail replay, 250m splits, & anti-cheat audit
+│   │   ├── auth.tsx               # Runner registration & login screen
+│   │   └── _layout.tsx            # Root Stack + GameProvider
+│   ├── components/                # Map, modals, HUD, charts, faction selector, & UI primitives
+│   ├── constants/                 # Colors, Layout tokens, and Faction/Rank definitions
+│   ├── context/                   # GameContext (auth, live GPS runs, conquest, persistence)
+│   ├── data/                      # Seeded world grid, sample runs, and challenges
+│   ├── engine/                    # Pure antiCheat, conquestEngine, and leaderboard logic
+│   ├── services/                  # expo-location tracker and AsyncStorage persistence
+│   ├── types/                     # Domain TypeScript models
+│   └── utils/                     # Geo math, Mercator projection, splits, & route simulator
+├── tests/                         # Node test suite for geo, anti-cheat, conquest, splits, & rankings
+├── app.json                       # Expo config & Android/iOS location permissions
+├── eas.json                       # EAS APK build profiles
+└── package.json
 ```
 
 ---
 
-## Getting Started
-
-### Prerequisites
-
-- [Node.js](https://nodejs.org) (v20+ recommended)
-- [npm](https://www.npmjs.com) or [bun](https://bun.sh)
-- [Expo Go](https://expo.dev/go) app on your mobile device (optional, for physical device preview)
-- Xcode (for iOS simulator, macOS only) or Android Studio (for Android emulator)
-
-### Installation
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/sahilshingate01/TERRAQ.git
-   cd TERRAQ
-   ```
-
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-### Running the App
-
-Start the Expo development server:
+## Verification & Testing
 
 ```bash
-npm start
-```
+# TypeScript strict check
+npm run typecheck
 
-From the interactive terminal prompt, you can press:
-- `i` to launch in the iOS Simulator.
-- `a` to launch in the Android Emulator.
-- `w` to open in the Web browser.
-- Scan the displayed QR code with the Expo Go app on your physical iOS or Android device.
+# Run unit tests (geo math, anti-cheat, conquest mechanics, leaderboards, splits)
+npm test
 
----
-
-## Scripts
-
-| Script | Command | Purpose |
-| :--- | :--- | :--- |
-| `start` | `expo start` | Starts the Metro bundler dev server |
-| `android` | `expo start --android` | Boots Metro and targets connected Android devices/emulators |
-| `ios` | `expo start --ios` | Boots Metro and launches the iOS simulator |
-| `web` | `expo start --web` | Bundles and runs the application in the web browser |
-| `lint` | `expo lint` | Runs the project linter |
-| `typecheck` | `npx tsc --noEmit` | Validates TypeScript types across the entire project |
-
----
-
-## Building for Production
-
-To create production binaries for app store distribution, use [EAS Build](https://docs.expo.dev/build/introduction/):
-
-```bash
-# Install EAS CLI globally
-npm install -g eas-cli
-
-# Log in to your Expo account
-eas login
-
-# Configure project for build
-eas build:configure
-
-# Trigger an Android production build
-eas build --platform android --profile production
-
-# Trigger an iOS production build
-eas build --platform ios --profile production
+# Export static bundle check
+npx expo export --dump-sourcemap --no-minify
 ```
 
 ---
 
-## License
+## Building the Android APK
 
-This project is licensed under the MIT License.
+1. Generate native Android project & build locally with Gradle:
+   ```bash
+   npx expo prebuild --platform android --clean
+   cd android && ./gradlew assembleRelease
+   ```
+   Output APK: `android/app/build/outputs/apk/release/app-release.apk` (also copied to `builds/terraq-run-conquer.apk`).
+
+2. Or build via EAS Cloud:
+   ```bash
+   eas build --platform android --profile preview
+   ```
