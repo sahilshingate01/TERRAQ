@@ -25,5 +25,8 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Unit Tests
+        run: npm test
+
       - name: Expo Export Check
         run: npx expo export --dump-sourcemap --no-minify
