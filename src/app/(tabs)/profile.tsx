@@ -1,60 +1,177 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { FactionSelector } from '@/components/FactionSelector';
+import { ProgressBar } from '@/components/ProgressBar';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
+import { computeRankFromXp, FACTIONS } from '@/constants/Factions';
 import { Layout } from '@/constants/Layout';
-import { useColorScheme } from '@/hooks/useColorScheme';
+import { useGame } from '@/context/GameContext';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { formatDistance } from '@/utils/geo';
 
-export default function ProfileScreen() {
-  const [notifications, setNotifications] = useState(true);
-  const [autoSync, setAutoSync] = useState(true);
-  const [lowDataMode, setLowDataMode] = useState(false);
+export default function RunnerProfileScreen() {
+  const {
+    currentUser,
+    territories,
+    preferences,
+    updateRunnerProfile,
+    updatePreferences,
+    logoutRunner,
+    resetDemoWorld,
+  } = useGame();
 
-  const colorScheme = useColorScheme();
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState(currentUser?.displayName ?? '');
+  const [editDistrict, setEditDistrict] = useState(currentUser?.homeDistrict ?? 'Local Grid');
+
   const primaryColor = useThemeColor({}, 'primary');
-  const textColor = useThemeColor({}, 'text');
   const surfaceColor = useThemeColor({}, 'surface');
-  const textMuted = useThemeColor({}, 'textSecondary');
+  const borderColor = useThemeColor({}, 'border');
+  const textColor = useThemeColor({}, 'text');
+
+  if (!currentUser) {
+    return (
+      <ThemedView style={styles.center}>
+        <ThemedText type="subtitle">No Active Runner Session</ThemedText>
+        <Button
+          title="Register or Sign In"
+          onPress={() => router.push('/auth')}
+          style={{ marginTop: 12 }}
+        />
+      </ThemedView>
+    );
+  }
+
+  const faction = FACTIONS[currentUser.faction];
+  const rank = computeRankFromXp(currentUser.xp);
+  const heldTerritories = territories.filter((t) => t.ownerId === currentUser.id).length;
+  const xpProgress = Math.min(1, currentUser.xp / rank.nextXp);
+
+  const handleSaveProfile = async () => {
+    await updateRunnerProfile({
+      displayName: editName.trim() || currentUser.displayName,
+      homeDistrict: editDistrict.trim() || currentUser.homeDistrict,
+    });
+    setEditing(false);
+  };
 
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView edges={['bottom']} style={styles.safeArea}>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* User Account Card */}
+          {/* Runner Dossier Header */}
           <Card style={styles.profileCard}>
             <View style={styles.avatarRow}>
-              <View style={[styles.avatar, { backgroundColor: surfaceColor }]}>
-                <Ionicons name="person" size={32} color={primaryColor} />
+              <View style={[styles.avatar, { backgroundColor: faction.lightColor, borderColor: faction.color }]}>
+                <Ionicons name="person" size={30} color={faction.color} />
               </View>
               <View style={styles.profileMeta}>
-                <ThemedText type="heading">Field Commander</ThemedText>
-                <ThemedText type="caption">ops@terraq.internal</ThemedText>
-                <Badge label="ADMIN PRIVILEGES" variant="primary" style={styles.adminBadge} />
+                <ThemedText type="heading">{currentUser.displayName}</ThemedText>
+                <ThemedText type="caption">
+                  @{currentUser.username} • {currentUser.homeDistrict}
+                </ThemedText>
+                <View style={styles.badgeRow}>
+                  <Badge label={`Lv.${rank.level} ${rank.rankTitle}`} variant="primary" />
+                  <Badge label={faction.name} variant="accent" />
+                </View>
+              </View>
+              <Pressable
+                onPress={() => {
+                  setEditName(currentUser.displayName);
+                  setEditDistrict(currentUser.homeDistrict);
+                  setEditing((v) => !v);
+                }}>
+                <Ionicons name={editing ? 'close' : 'create-outline'} size={22} color={primaryColor} />
+              </Pressable>
+            </View>
+
+            {/* XP Progress */}
+            <View style={styles.xpWrap}>
+              <View style={styles.xpHeader}>
+                <ThemedText type="caption">Experience Progress</ThemedText>
+                <ThemedText type="caption" style={{ fontWeight: '700' }}>
+                  {currentUser.xp} / {rank.nextXp} XP
+                </ThemedText>
+              </View>
+              <ProgressBar progress={xpProgress} color={faction.color} height={8} />
+            </View>
+
+            {/* Career Stats */}
+            <View style={[styles.statsBar, { backgroundColor: surfaceColor }]}>
+              <View style={styles.statCell}>
+                <ThemedText type="heading">{heldTerritories}</ThemedText>
+                <ThemedText type="caption">Sectors</ThemedText>
+              </View>
+              <View style={styles.statCell}>
+                <ThemedText type="heading">{currentUser.conquestsWon}</ThemedText>
+                <ThemedText type="caption">Conquests</ThemedText>
+              </View>
+              <View style={styles.statCell}>
+                <ThemedText type="heading">{currentUser.verifiedRuns}</ThemedText>
+                <ThemedText type="caption">Verified</ThemedText>
+              </View>
+              <View style={styles.statCell}>
+                <ThemedText type="heading">
+                  {formatDistance(currentUser.totalDistanceMeters, preferences.distanceUnit)}
+                </ThemedText>
+                <ThemedText type="caption">Distance</ThemedText>
               </View>
             </View>
           </Card>
 
-          {/* System & Telemetry Preferences */}
-          <ThemedText type="subtitle" style={styles.sectionHeader}>
-            Preferences
-          </ThemedText>
+          {/* Profile Editor */}
+          {editing ? (
+            <Card style={styles.editCard}>
+              <ThemedText type="defaultSemiBold">Edit Runner Profile</ThemedText>
+              <TextInput
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="Display Name"
+                style={[styles.input, { backgroundColor: surfaceColor, borderColor, color: textColor }]}
+              />
+              <TextInput
+                value={editDistrict}
+                onChangeText={setEditDistrict}
+                placeholder="Home District"
+                style={[styles.input, { backgroundColor: surfaceColor, borderColor, color: textColor }]}
+              />
+              <FactionSelector
+                value={currentUser.faction}
+                onChange={(f) => updateRunnerProfile({ faction: f })}
+              />
+              <Button title="Save Profile" onPress={handleSaveProfile} />
+            </Card>
+          ) : null}
 
+          {/* Badges */}
+          <ThemedText type="subtitle">Unlocked Badges</ThemedText>
+          <Card style={styles.badgesCard}>
+            <View style={styles.badgesWrap}>
+              {currentUser.badges.map((badge) => (
+                <Badge key={badge} label={badge} variant="success" />
+              ))}
+            </View>
+          </Card>
+
+          {/* GPS & Platform Settings */}
+          <ThemedText type="subtitle">Tracker & Map Preferences</ThemedText>
           <Card style={styles.settingsGroup}>
             <View style={styles.settingItem}>
               <View style={styles.settingTextContainer}>
-                <ThemedText type="defaultSemiBold">Push Alerts</ThemedText>
-                <ThemedText type="caption">Notify on critical telemetry anomalies</ThemedText>
+                <ThemedText type="defaultSemiBold">Distance Units ({preferences.distanceUnit.toUpperCase()})</ThemedText>
+                <ThemedText type="caption">Switch between kilometers and miles</ThemedText>
               </View>
               <Switch
-                value={notifications}
-                onValueChange={setNotifications}
+                value={preferences.distanceUnit === 'mi'}
+                onValueChange={(v) => updatePreferences({ distanceUnit: v ? 'mi' : 'km' })}
                 trackColor={{ false: '#767577', true: primaryColor }}
               />
             </View>
@@ -63,12 +180,12 @@ export default function ProfileScreen() {
 
             <View style={styles.settingItem}>
               <View style={styles.settingTextContainer}>
-                <ThemedText type="defaultSemiBold">Auto-Sync Telemetry</ThemedText>
-                <ThemedText type="caption">Background interval poll every 30s</ThemedText>
+                <ThemedText type="defaultSemiBold">High-Accuracy GPS</ThemedText>
+                <ThemedText type="caption">BestForNavigation satellite polling</ThemedText>
               </View>
               <Switch
-                value={autoSync}
-                onValueChange={setAutoSync}
+                value={preferences.highAccuracyGps}
+                onValueChange={(v) => updatePreferences({ highAccuracyGps: v })}
                 trackColor={{ false: '#767577', true: primaryColor }}
               />
             </View>
@@ -77,50 +194,61 @@ export default function ProfileScreen() {
 
             <View style={styles.settingItem}>
               <View style={styles.settingTextContainer}>
-                <ThemedText type="defaultSemiBold">Low-Bandwidth Mode</ThemedText>
-                <ThemedText type="caption">Compress raw JSON logs over cellular</ThemedText>
+                <ThemedText type="defaultSemiBold">Tactical Grid Overlay</ThemedText>
+                <ThemedText type="caption">Render coordinate grid lines over map</ThemedText>
               </View>
               <Switch
-                value={lowDataMode}
-                onValueChange={setLowDataMode}
+                value={preferences.showGridOverlay}
+                onValueChange={(v) => updatePreferences({ showGridOverlay: v })}
+                trackColor={{ false: '#767577', true: primaryColor }}
+              />
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.settingItem}>
+              <View style={styles.settingTextContainer}>
+                <ThemedText type="defaultSemiBold">Haptic Conquest Alerts</ThemedText>
+                <ThemedText type="caption">Vibrate on territory claim or run finish</ThemedText>
+              </View>
+              <Switch
+                value={preferences.hapticFeedback}
+                onValueChange={(v) => updatePreferences({ hapticFeedback: v })}
                 trackColor={{ false: '#767577', true: primaryColor }}
               />
             </View>
           </Card>
 
-          {/* Device & Environment */}
-          <ThemedText type="subtitle" style={styles.sectionHeader}>
-            Environment Info
-          </ThemedText>
-
-          <Card style={styles.settingsGroup}>
-            <View style={styles.infoRow}>
-              <ThemedText type="caption">Current Interface Theme</ThemedText>
-              <ThemedText type="defaultSemiBold" style={{ textTransform: 'capitalize' }}>
-                {colorScheme}
-              </ThemedText>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.infoRow}>
-              <ThemedText type="caption">App Version</ThemedText>
-              <ThemedText type="code">v1.0.0 (build 1)</ThemedText>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.infoRow}>
-              <ThemedText type="caption">Expo Runtime</ThemedText>
-              <ThemedText type="code">SDK 58.0</ThemedText>
-            </View>
-          </Card>
-
-          {/* Action Button */}
-          <Button
-            title="Disconnect Terminal"
-            variant="outline"
-            size="md"
-            icon={<Ionicons name="log-out-outline" size={16} color={textColor} />}
-            onPress={() => Alert.alert('Disconnect', 'Are you sure you want to disconnect from TERRAQ relay?')}
-            style={styles.disconnectBtn}
-          />
+          <View style={styles.accountActions}>
+            <Button
+              title="Switch / Register Account"
+              variant="secondary"
+              onPress={() => router.push('/auth')}
+            />
+            <Button
+              title="Reset Territory Grid Demo"
+              variant="outline"
+              onPress={() =>
+                Alert.alert(
+                  'Reset Grid',
+                  'Restore default seeded territories, runs, and demo profile?',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Reset', style: 'destructive', onPress: () => resetDemoWorld() },
+                  ]
+                )
+              }
+            />
+            <Button
+              title="Sign Out"
+              variant="outline"
+              icon={<Ionicons name="log-out-outline" size={16} color={textColor} />}
+              onPress={async () => {
+                await logoutRunner();
+                router.replace('/auth');
+              }}
+            />
+          </View>
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
@@ -128,18 +256,15 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  safeArea: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   scrollContent: {
     padding: Layout.spacing.md,
     gap: Layout.spacing.md,
   },
   profileCard: {
-    padding: Layout.spacing.lg,
+    gap: Layout.spacing.md,
   },
   avatarRow: {
     flexDirection: 'row',
@@ -147,20 +272,56 @@ const styles = StyleSheet.create({
     gap: Layout.spacing.md,
   },
   avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: Layout.radius.full,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   profileMeta: {
     flex: 1,
+    gap: 2,
   },
-  adminBadge: {
-    marginTop: 6,
+  badgeRow: {
+    flexDirection: 'row',
+    gap: 6,
+    flexWrap: 'wrap',
+    marginTop: 4,
   },
-  sectionHeader: {
-    marginTop: Layout.spacing.xs,
+  xpWrap: {
+    gap: 6,
+  },
+  xpHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  statsBar: {
+    flexDirection: 'row',
+    borderRadius: Layout.radius.md,
+    paddingVertical: 10,
+  },
+  statCell: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  editCard: {
+    gap: 10,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: Layout.fontSize.sm,
+  },
+  badgesCard: {
+    padding: Layout.spacing.md,
+  },
+  badgesWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   settingsGroup: {
     padding: Layout.spacing.md,
@@ -175,18 +336,13 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingRight: Layout.spacing.sm,
   },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
   divider: {
     height: 1,
     backgroundColor: 'rgba(150, 150, 150, 0.15)',
     marginVertical: 4,
   },
-  disconnectBtn: {
-    marginTop: Layout.spacing.sm,
+  accountActions: {
+    gap: 10,
+    marginBottom: 12,
   },
 });
