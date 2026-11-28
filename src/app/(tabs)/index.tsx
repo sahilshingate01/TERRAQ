@@ -7,6 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { ConquestFeed } from '@/components/ConquestFeed';
+import { FairPlayModal } from '@/components/FairPlayModal';
 import { RunHudPanel } from '@/components/RunHudPanel';
 import { RunResultModal } from '@/components/RunResultModal';
 import { TerritoryInspectorModal } from '@/components/TerritoryInspectorModal';
@@ -41,6 +43,7 @@ export default function ConquerMapScreen() {
 
   const [inspectedTerritory, setInspectedTerritory] = useState<Territory | null>(null);
   const [targetTerritoryId, setTargetTerritoryId] = useState<string | null>(null);
+  const [showRulesModal, setShowRulesModal] = useState(false);
 
   const primaryColor = useThemeColor({}, 'primary');
   const surfaceColor = useThemeColor({}, 'surface');
@@ -201,11 +204,13 @@ export default function ConquerMapScreen() {
             }}
           />
 
-          {/* Faction Legend */}
+          {/* Faction Legend & Fair-Play Trigger */}
           <Card style={styles.legendCard}>
             <View style={styles.legendHeader}>
               <ThemedText type="defaultSemiBold">Tap any hex on the map to inspect or target</ThemedText>
-              <Badge label={`${territories.length} Sectors`} variant="neutral" />
+              <Pressable onPress={() => setShowRulesModal(true)}>
+                <Badge label="Conquest Rules" variant="accent" />
+              </Pressable>
             </View>
             <View style={styles.legendRow}>
               {(Object.keys(FACTIONS) as Array<keyof typeof FACTIONS>).map((fid) => (
@@ -216,8 +221,12 @@ export default function ConquerMapScreen() {
               ))}
             </View>
           </Card>
+
+          <ConquestFeed territories={territories} limit={4} />
         </ScrollView>
       </SafeAreaView>
+
+      <FairPlayModal visible={showRulesModal} onClose={() => setShowRulesModal(false)} />
 
       <TerritoryInspectorModal
         territory={inspectedTerritory}
