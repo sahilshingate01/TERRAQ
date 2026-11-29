@@ -12,13 +12,16 @@ import Svg, { Circle, G, Line, Polygon, Polyline, Text as SvgText } from 'react-
 
 import { FACTIONS } from '@/constants/Factions';
 import { Layout } from '@/constants/Layout';
+import { ThemedText } from '@/components/ThemedText';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { GeoPoint, Territory } from '@/types/domain';
+import type { GeoPoint, Territory } from '@/types/domain';
 import {
   isPointInPolygon,
   projectToMercator,
   unprojectFromMercator,
 } from '@/utils/geo';
+
+export type MapLayerStyle = 'streets' | 'satellite' | 'dark';
 
 interface TerritoryMapProps {
   territories: Territory[];
@@ -35,6 +38,24 @@ interface TerritoryMapProps {
   onRecenter?: () => void;
 }
 
+const LAYER_LABELS: Record<MapLayerStyle, string> = {
+  streets: 'Streets',
+  satellite: 'Satellite',
+  dark: 'Dark',
+};
+
+function getTileUrl(style: MapLayerStyle, z: number, x: number, y: number): string {
+  switch (style) {
+    case 'satellite':
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+    case 'dark':
+      return `https://basemaps.cartocdn.com/dark_all/${z}/${x}/${y}@2x.png`;
+    case 'streets':
+    default:
+      return `https://basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}@2x.png`;
+  }
+}
+
 export function TerritoryMap({
   territories,
   center,
@@ -44,15 +65,16 @@ export function TerritoryMap({
   targetTerritoryId,
   currentUserId,
   showGridOverlay = true,
-  height = 360,
+  height = 380,
   interactive = true,
   onSelectTerritory,
   onRecenter,
 }: TerritoryMapProps) {
   const [size, setSize] = useState({ width: 340, height });
-  const [zoom, setZoom] = useState(14.6);
+  const [zoom, setZoom] = useState(14.8);
   const [viewCenter, setViewCenter] = useState(center);
-  const [showTiles, setShowTiles] = useState(true);
+  const [layerStyle, setLayerStyle] = useState<MapLayerStyle>('streets');
+  const [expanded, setExpanded] = useState(false);
 
   const bgSurface = useThemeColor({}, 'surface');
   const cardBg = useThemeColor({}, 'card');
@@ -60,7 +82,8 @@ export function TerritoryMap({
   const textColor = useThemeColor({}, 'text');
   const primaryColor = useThemeColor({}, 'primary');
 
-  // Keep view synced when parent explicitly changes center significantly (e.g. GPS recenter or grid regenerate)
+  const activeHeight = expanded ? Math.max(height, 520) : height;
+
   const lastPropCenter = useRef(center);
   if (
     Math.abs(lastPropCenter.current.latitude - center.latitude) > 0.002 ||
@@ -101,7 +124,6 @@ export function TerritoryMap({
         },
         onPanResponderRelease: (evt, g) => {
           if (!interactive) return;
-          // Treat short taps as map territory selection
           if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6 && onSelectTerritory) {
             const { locationX, locationY } = evt.nativeEvent;
             const centerWorld = projectToMercator(
@@ -138,11 +160,10 @@ export function TerritoryMap({
     };
   };
 
-  // Compute OpenStreetMap slippy tile grid for visual street context
-  const tileZoom = Math.max(12, Math.min(17, Math.round(zoom)));
+  // Slippy map tiles (Carto Voyager / Esri Satellite / Carto Dark)
+  const tileZoom = Math.max(12, Math.min(18, Math.round(zoom)));
   const tileScaleFactor = Math.pow(2, zoom - tileZoom);
-  const osmTiles = useMemo(() => {
-    if (!showTiles) return [];
+  const mapTiles = useMemo(() => {
     const tileCenter = projectToMercator(viewCenter.latitude, viewCenter.longitude, tileZoom);
     const tilePx = 256 * tileScaleFactor;
     const centerTileX = Math.floor(tileCenter.x / 256);
@@ -162,8 +183,8 @@ export function TerritoryMap({
         const top =
           size.height / 2 + ((centerTileY + dy) * 256 - tileCenter.y) * tileScaleFactor;
         list.push({
-          key: `${tileZoom}_${tx}_${ty}`,
-          url: `https://tile.openstreetmap.org/${tileZoom}/${tx}/${ty}.png`,
+          key: `${layerStyle}_${tileZoom}_${tx}_${ty}`,
+          url: getTileUrl(layerStyle, tileZoom, tx, ty),
           left,
           top,
           size: tilePx + 1,
@@ -171,7 +192,7 @@ export function TerritoryMap({
       }
     }
     return list;
-  }, [showTiles, size.height, size.width, tileScaleFactor, tileZoom, viewCenter.latitude, viewCenter.longitude]);
+  }, [layerStyle, size.height, size.width, tileScaleFactor, tileZoom, viewCenter.latitude, viewCenter.longitude]);
 
   const runnerScreen = toScreen(runnerLocation.latitude, runnerLocation.longitude);
 
@@ -190,44 +211,51 @@ export function TerritoryMap({
     onRecenter?.();
   };
 
+  const labelFill = layerStyle === 'streets' ? '#0F172A' : '#F8FAFC';
+  const labelStroke = layerStyle === 'streets' ? '#FFFFFF' : '#020617';
+
   return (
     <View
       style={[
         styles.wrapper,
-        { height, backgroundColor: bgSurface, borderColor },
+        {
+          height: activeHeight,
+          backgroundColor: layerStyle === 'dark' ? '#0B0F19' : bgSurface,
+          borderColor,
+        },
       ]}
       onLayout={onLayout}
       {...panResponder.panHandlers}>
-      {/* OSM Base Street Tiles (gracefully layered beneath vector overlay) */}
-      {showTiles &&
-        osmTiles.map((tile) => (
-          <Image
-            key={tile.key}
-            source={{ uri: tile.url }}
-            style={{
-              position: 'absolute',
-              left: tile.left,
-              top: tile.top,
-              width: tile.size,
-              height: tile.size,
-              opacity: 0.72,
-            }}
-          />
-        ))}
+      {/* Live Street / Satellite / Dark Map Tiles */}
+      {mapTiles.map((tile) => (
+        <Image
+          key={tile.key}
+          source={{
+            uri: tile.url,
+            headers: { 'User-Agent': 'TERRAQ-RunConquer/1.0' },
+          }}
+          style={{
+            position: 'absolute',
+            left: tile.left,
+            top: tile.top,
+            width: tile.size,
+            height: tile.size,
+          }}
+        />
+      ))}
 
-      {/* SVG Tactical Grid + Territories + GPS Route + Runner Puck */}
+      {/* SVG Tactical Grid + Territory Hexes + GPS Polyline + Runner Puck */}
       <Svg width={size.width} height={size.height} style={StyleSheet.absoluteFill}>
-        {/* Optional subtle cartographic tactical grid */}
         {showGridOverlay && (
-          <G opacity={showTiles ? 0.16 : 0.35}>
-            {[0.2, 0.4, 0.6, 0.8].map((r) => (
+          <G opacity={0.14}>
+            {[0.25, 0.5, 0.75].map((r) => (
               <React.Fragment key={r}>
                 <Line
                   x1={0}
                   y1={size.height * r}
                   x2={size.width}
                   y2={size.height * r}
-                  stroke="#64748B"
+                  stroke="#475569"
                   strokeWidth={1}
                   strokeDasharray="4,6"
                 />
@@ -236,7 +264,7 @@ export function TerritoryMap({
                   y1={0}
                   x2={size.width * r}
                   y2={size.height}
-                  stroke="#64748B"
+                  stroke="#475569"
                   strokeWidth={1}
                   strokeDasharray="4,6"
                 />
@@ -245,7 +273,6 @@ export function TerritoryMap({
           </G>
         )}
 
-        {/* Territory Hexagons */}
         {territories.map((territory) => {
           const pts = territory.polygon
             .map((v) => {
@@ -260,14 +287,14 @@ export function TerritoryMap({
           const isSelected = selectedTerritoryId === territory.id;
           const isTarget = targetTerritoryId === territory.id;
 
-          const fill = faction ? faction.lightColor : 'rgba(100, 116, 139, 0.20)';
+          const fill = faction ? faction.lightColor : 'rgba(100, 116, 139, 0.22)';
           const stroke = isSelected
             ? '#FACC15'
             : isTarget
               ? '#F97316'
               : faction
                 ? faction.color
-                : '#64748B';
+                : '#475569';
 
           return (
             <G key={territory.id}>
@@ -275,15 +302,14 @@ export function TerritoryMap({
                 points={pts}
                 fill={fill}
                 stroke={stroke}
-                strokeWidth={isSelected || isTarget ? 3 : isMine ? 2.2 : 1.5}
+                strokeWidth={isSelected || isTarget ? 3 : isMine ? 2.4 : 1.7}
               />
-              {/* Territory Strength & Tier Pill */}
               <Circle
                 cx={cScreen.x}
                 cy={cScreen.y - 6}
                 r={12}
                 fill={faction ? faction.color : '#475569'}
-                opacity={0.92}
+                opacity={0.94}
               />
               <SvgText
                 x={cScreen.x}
@@ -297,9 +323,9 @@ export function TerritoryMap({
               <SvgText
                 x={cScreen.x}
                 y={cScreen.y + 18}
-                fill="#0F172A"
-                stroke="#FFFFFF"
-                strokeWidth={2.5}
+                fill={labelFill}
+                stroke={labelStroke}
+                strokeWidth={2.8}
                 fontSize={9.5}
                 fontWeight="700"
                 textAnchor="middle">
@@ -308,7 +334,7 @@ export function TerritoryMap({
               <SvgText
                 x={cScreen.x}
                 y={cScreen.y + 18}
-                fill="#0F172A"
+                fill={labelFill}
                 fontSize={9.5}
                 fontWeight="700"
                 textAnchor="middle">
@@ -318,7 +344,6 @@ export function TerritoryMap({
           );
         })}
 
-        {/* Active or Recorded GPS Polyline */}
         {polylineStr.length > 0 && (
           <>
             <Polyline
@@ -328,7 +353,7 @@ export function TerritoryMap({
               strokeWidth={6}
               strokeLinecap="round"
               strokeLinejoin="round"
-              opacity={0.85}
+              opacity={0.9}
             />
             <Polyline
               points={polylineStr}
@@ -341,29 +366,56 @@ export function TerritoryMap({
           </>
         )}
 
-        {/* Runner Live Position Marker */}
         <Circle
           cx={runnerScreen.x}
           cy={runnerScreen.y}
-          r={14}
-          fill={primaryColor}
-          opacity={0.22}
+          r={15}
+          fill="#2563EB"
+          opacity={0.25}
         />
         <Circle
           cx={runnerScreen.x}
           cy={runnerScreen.y}
-          r={7}
-          fill={primaryColor}
+          r={7.5}
+          fill="#2563EB"
           stroke="#FFFFFF"
           strokeWidth={2.5}
         />
       </Svg>
 
-      {/* Map Floating Controls */}
+      {/* Top-Left Map Layer Switcher (Streets / Satellite / Dark) */}
+      {interactive && (
+        <View style={[styles.layerBar, { backgroundColor: cardBg, borderColor }]}>
+          {(['streets', 'satellite', 'dark'] as MapLayerStyle[]).map((styleKey) => {
+            const active = layerStyle === styleKey;
+            return (
+              <Pressable
+                key={styleKey}
+                onPress={() => setLayerStyle(styleKey)}
+                style={[
+                  styles.layerBtn,
+                  active && { backgroundColor: primaryColor },
+                ]}>
+                <ThemedText
+                  type="caption"
+                  style={{
+                    color: active ? '#FFFFFF' : textColor,
+                    fontWeight: active ? '700' : '500',
+                    fontSize: 11,
+                  }}>
+                  {LAYER_LABELS[styleKey]}
+                </ThemedText>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      {/* Right Floating Map Controls */}
       {interactive && (
         <View style={styles.controlsCol}>
           <Pressable
-            onPress={() => setZoom((z) => Math.min(17.5, z + 0.6))}
+            onPress={() => setZoom((z) => Math.min(17.8, z + 0.6))}
             style={[styles.ctrlBtn, { backgroundColor: cardBg, borderColor }]}>
             <Ionicons name="add" size={18} color={textColor} />
           </Pressable>
@@ -375,15 +427,26 @@ export function TerritoryMap({
           <Pressable
             onPress={handleRecenter}
             style={[styles.ctrlBtn, { backgroundColor: cardBg, borderColor }]}>
-            <Ionicons name="locate" size={18} color={primaryColor} />
+            <Ionicons name="locate" size={18} color="#2563EB" />
           </Pressable>
           <Pressable
-            onPress={() => setShowTiles((v) => !v)}
+            onPress={() => setExpanded((v) => !v)}
             style={[styles.ctrlBtn, { backgroundColor: cardBg, borderColor }]}>
-            <Ionicons name={showTiles ? 'layers' : 'layers-outline'} size={17} color={textColor} />
+            <Ionicons
+              name={expanded ? 'contract-outline' : 'expand-outline'}
+              size={17}
+              color={textColor}
+            />
           </Pressable>
         </View>
       )}
+
+      {/* Bottom-Left Map Attribution Pill */}
+      <View style={styles.attributionPill}>
+        <ThemedText style={styles.attributionText}>
+          {layerStyle === 'satellite' ? 'Esri World Imagery' : '© OpenStreetMap • CARTO'}
+        </ThemedText>
+      </View>
     </View>
   );
 }
@@ -395,6 +458,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     position: 'relative',
+  },
+  layerBar: {
+    position: 'absolute',
+    left: 10,
+    top: 10,
+    flexDirection: 'row',
+    borderRadius: Layout.radius.full,
+    borderWidth: 1,
+    padding: 3,
+    gap: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.16,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  layerBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Layout.radius.full,
   },
   controlsCol: {
     position: 'absolute',
@@ -414,5 +497,19 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 3,
     elevation: 3,
+  },
+  attributionPill: {
+    position: 'absolute',
+    left: 8,
+    bottom: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.68)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  attributionText: {
+    color: '#F8FAFC',
+    fontSize: 9,
+    fontWeight: '600',
   },
 });

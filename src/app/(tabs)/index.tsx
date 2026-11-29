@@ -164,7 +164,7 @@ export default function ConquerMapScreen() {
             targetTerritoryId={targetTerritory?.id}
             currentUserId={currentUser.id}
             showGridOverlay={preferences.showGridOverlay}
-            height={330}
+            height={380}
             onSelectTerritory={(t) => setInspectedTerritory(t)}
             onRecenter={() => {
               refreshGpsLocation().catch(() => undefined);
